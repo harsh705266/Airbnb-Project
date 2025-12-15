@@ -18,6 +18,7 @@ async function main() {
 
 const initDB = async () => {
   await Listing.deleteMany({});
+   initdata.data= initdata.data.map((obj)=>({...obj,owner:"69330b2378b6e5deff2a6b57"}));
   await Listing.insertMany(initdata.data);
   console.log("data was initialized");
   mongoose.connection.close();  // ✅ closes connection cleanly

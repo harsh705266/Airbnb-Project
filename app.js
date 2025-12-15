@@ -1,114 +1,115 @@
+if (process.env.NODE_ENV != "production") {
+  require("dotenv").config();
+}
+console.log("Cloudinary Secret Loaded:", process.env.CLOUD_API_SECRET);
+
 const express = require("express");
 const app = express();
 const mongoose = require("mongoose");
-const Listing = require("./models/listing.js");
 const path = require("path");
 const methodOverride = require("method-override");
 const ejsMate = require("ejs-mate");
+const ExpressError = require("./utils/ExpressError.js");
+const session = require("express-session");
+const MongoStore = require("connect-mongo").default; 
+const flash = require("connect-flash");
+const passport = require("passport");
+const LocalStrategy = require("passport-local");
+const User = require("./models/user.js");
 
+const Listing = require("./models/listing.js");
+const listingRouter = require("./routes/listing.js");
+const reviewRouter = require("./routes/review.js");
+const userRouter = require("./routes/user.js");
 
+const dbUrl = process.env.DB_URL;
 
-const MONGO_URL = "mongodb://127.0.0.1:27017/wanderlust";
-
-main()
-  .then(() => {
-    console.log("connected to DB");
-  })
-  .catch((err) => {
-    console.log(err);
-  });
+main().then(() => {
+  console.log("connected to DB");
+}).catch((err) => {
+  console.log(err);
+});
 
 async function main() {
-  await mongoose.connect(MONGO_URL);
+  await mongoose.connect(dbUrl);
 }
 
 app.set("view engine", "ejs");
 app.set("views", path.join(__dirname, "views"));
-app.use(express.urlencoded({extended: true}));
+app.use(express.urlencoded({ extended: true }));
 app.use(methodOverride("_method"));
-app.engine('ejs',ejsMate);
-app.use(express.static(path.join(__dirname,"/public")));
+app.engine('ejs', ejsMate);
+app.use(express.static(path.join(__dirname, "/public")));
 
 
+const store = MongoStore.create({
+  mongoUrl: dbUrl,
+  crypto: {
+    secret: process.env.SECRET,
+  },
+  touchAfter: 24 * 3600,
+});
+store.on("error", (err) => {
+  console.log("ERROR in MONGO SESSION STORE", err);
+});
+
+const sessionOptions={
+  store,
+  secret:process.env.SECRET,
+  resave:false,
+  saveUninitialized:true,
+  cookie:{
+    expires:Date.now()+7*24*60*60*1000,
+    maxAge:7*24*60*60*1000,
+    httpOnly:true,
+  },
+};
+
+app.use((req, res, next) => {
+  console.log("Incoming Request:", req.method, req.url);
+  next();
+});
+
+// HOME ROUTE
 app.get("/", (req, res) => {
-  res.send("Hi, I am root");
-});
-
-//index Route
-
-app.get("/listings", async (req, res) => {
-  const allListings = await Listing.find({});
-  res.render("listings/index", { allListings });
-});
-
-app.get("/listings/new",(req,res)=>{
-  res.render("listings/new.ejs");
-
-})
-//New route
-
-//show Route
-app.get("/listings/:id", async (req, res) => {
-  const { id } = req.params;
-  const listing = await Listing.findById(id);
-  res.render("listings/show", { listing });  // listings, not listing
-});
-
-//Create route
-app.post("/listings",async(req,res)=>{
-  const newListing = new Listing(req.body.listing);
-
-  if (req.body.listing.image) {
-    newListing.image = {
-      url: req.body.listing.image,
-      filename: "listingimage"
-    };
-  }
-  await newListing.save();
   res.redirect("/listings");
+});
+app.use(session(sessionOptions));
+app.use(flash());
+app.use(passport.initialize());
+app.use(passport.session());
+passport.use(new LocalStrategy(User.authenticate()));
+passport.serializeUser(User.serializeUser());
+passport.deserializeUser(User.deserializeUser());
 
-})
-//edit route
-app.get("/listings/:id/edit",async (req,res)=>{
-  let { id } = req.params;
-  const listing = await Listing.findById(id);
-  res.render("listings/edit.ejs", { listing });
-  
-})
 
-//Update Route
-app.put("/listings/:id", async (req, res) => {
-  let { id } = req.params;
+app.use((req,res,next)=>{
+  res.locals.success=req.flash("success");
+  res.locals.error=req.flash("error");
+  res.locals.currUser=req.user;
+  next();
+});
 
-  const updatedListing = await Listing.findByIdAndUpdate(
-    id,
-    { ...req.body.listing },
-    { new: true }
-  );
+app.use("/listings", listingRouter);
+app.use("/listings/:id/reviews", reviewRouter);
 
-  // FIX image update
-  if (req.body.listing.image) {
-    updatedListing.image = {
-      url: req.body.listing.image,
-      filename: "listingimage"
-    };
-    await updatedListing.save();
-  }
+app.use("/", userRouter);
 
-  res.redirect(`/listings/${id}`);
+app.use((req, res, next) => {
+  next(new ExpressError(404, "Page Not Found!"));
 });
 
 
-//DELETE ROUTE
-app.delete("/listings/:id",async(req,res)=>{
-  let {id}=req.params;
-  let deletedListing = await Listing.findByIdAndDelete(id);
-  console.log(deletedListing);
-  res.redirect("/listings");
-})
 
-
+// Global Error Handler
+// Global Error Handler
+app.use((err, req, res, next) => {
+  const { statusCode = 500 } = err;
+  if (!err.message) err.message = "Something went wrong!";
+  res.status(statusCode).render("error", { err });  // IMPORTANT
+});
 
 app.listen(8080, () => {
   console.log("Server running on port 8080");
 });
+

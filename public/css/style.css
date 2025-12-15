@@ -63,7 +63,7 @@ body{
 }
 /* for cards */
 
-.card{
+.listing-card{
     border: none !important;
     margin-bottom: 2rem;
     
@@ -103,6 +103,10 @@ body{
     border: none !important;
     
  }
+ .edit-btn {
+  width: 100%;
+}
+
 
  /* show page */
  .show-img{
